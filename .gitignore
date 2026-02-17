@@ -1,0 +1,5 @@
+processed_features.csv
+sp500_data.csv
+all_stocks_5yr.csv
+models/*.joblib
+models/*.pt
