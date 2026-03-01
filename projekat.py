@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np
 
 
-def process_all(path_csv: str, window: int = 20, lambda_: float = 0.94, start_date: str | None = "2021-01-01"):
+def process_all(path_csv: str, window: int = 20, lambda_: float = 0.94, start_date: str | None = "2021-01-01", jump_z: float = 2.5):
     p = Path(path_csv)
     df = pd.read_csv(p)
 
@@ -79,6 +79,8 @@ def process_all(path_csv: str, window: int = 20, lambda_: float = 0.94, start_da
 
     # Rolling historical volatility (past window days)
     df["vol_20"] = df.groupby("Name")["log_return"].transform(lambda x: x.rolling(window=window, min_periods=window).std())
+    df["vol_5"] = df.groupby("Name")["log_return"].transform(lambda x: x.rolling(window=5, min_periods=5).std())
+    df["vol_60"] = df.groupby("Name")["log_return"].transform(lambda x: x.rolling(window=60, min_periods=60).std())
 
     # Forward/realized volatility for next `window` days (target variant B)
     def forward_realized(s: pd.Series, w: int):
@@ -98,6 +100,15 @@ def process_all(path_csv: str, window: int = 20, lambda_: float = 0.94, start_da
     # EWMA variance & vol (variance on squared returns)
     df["ewma_var"] = df.groupby("Name")["log_return"].transform(lambda x: (x**2).ewm(alpha=(1 - lambda_), adjust=False).mean())
     df["ewma_vol"] = np.sqrt(df["ewma_var"])
+
+    # Jump flag (large move relative to recent volatility)
+    mask_jump = df["log_return"].notna() & df["vol_20"].notna()
+    df["jump_flag"] = np.where(
+        mask_jump & (df["log_return"].abs() > jump_z * df["vol_20"]),
+        1,
+        0
+    ).astype(float)
+    df.loc[~mask_jump, "jump_flag"] = np.nan
 
     # Baselines
     df["baseline_naive"] = df["vol_20"]  # today's rolling vol as prediction
@@ -141,8 +152,8 @@ def process_all(path_csv: str, window: int = 20, lambda_: float = 0.94, start_da
     # Keep only useful columns for modeling
     cols_keep = [
         "date", "Name", "open", "high", "low", "close", "volume",
-        "log_return", "vol_20", "target_vol_20", "ewma_vol", "baseline_naive", "baseline_ewma",
-        "log_volume", "range_rel", "ret_roll_mean_20", "ret_roll_std_20", "split"
+        "log_return", "vol_20", "vol_5", "vol_60", "target_vol_20", "ewma_vol", "baseline_naive", "baseline_ewma",
+        "jump_flag", "log_volume", "range_rel", "ret_roll_mean_20", "ret_roll_std_20", "split"
     ]
     # add lag cols
     for lag in range(1, max_lag + 1):

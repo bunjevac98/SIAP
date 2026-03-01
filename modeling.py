@@ -47,6 +47,19 @@ def eda(df):
     plt.savefig(OUT_DIR / "top20_by_vol.png")
     plt.close()
 
+    # vol_5 vs vol_60 distribution
+    if "vol_5" in df.columns and "vol_60" in df.columns:
+        dv = df[["vol_5", "vol_60"]].dropna()
+        if not dv.empty:
+            plt.figure(figsize=(8, 4))
+            plt.hist(dv["vol_5"], bins=100, alpha=0.6, label="vol_5")
+            plt.hist(dv["vol_60"], bins=100, alpha=0.6, label="vol_60")
+            plt.title("vol_5 vs vol_60 distribution")
+            plt.legend()
+            plt.tight_layout()
+            plt.savefig(OUT_DIR / "vol_5_vs_vol_60.png")
+            plt.close()
+
     # Correlations
     corr = df.select_dtypes(include=[np.number]).corr()["target_vol_20"].sort_values(ascending=False)
     corr.to_csv(OUT_DIR / "feature_target_correlation.csv")
@@ -77,7 +90,7 @@ def prepare_features(train, val, test):
     # deterministically order features: ret_lag 1..k, vol_lag 1..k, then others
     ret_lag_cols = sorted([c for c in train.columns if c.startswith("ret_lag_")], key=lag_num)
     vol_lag_cols = sorted([c for c in train.columns if c.startswith("vol_lag_")], key=lag_num)
-    other_cols = [c for c in ["log_volume", "range_rel", "ret_roll_mean_20", "ret_roll_std_20"] if c in train.columns]
+    other_cols = [c for c in ["log_volume", "range_rel", "ret_roll_mean_20", "ret_roll_std_20", "vol_5", "vol_60"] if c in train.columns]
     feature_cols = ret_lag_cols + vol_lag_cols + other_cols
 
     # drop rows with missing feature or target values per split
@@ -197,6 +210,44 @@ def plot_true_vs_pred(test_df, y_true, y_pred, tickers):
         plt.close()
 
 
+def eval_jump_errors(test_df, y_true, y_pred):
+    if "jump_flag" not in test_df.columns:
+        return None
+    df = test_df[["jump_flag"]].copy()
+    df["y_true"] = y_true
+    df["y_pred"] = y_pred
+    df = df.dropna(subset=["jump_flag"]).reset_index(drop=True)
+    if df.empty:
+        return None
+    df["jump_flag"] = df["jump_flag"].astype(int)
+    df["abs_err"] = np.abs(df["y_pred"] - df["y_true"])
+    df["sq_err"] = (df["y_pred"] - df["y_true"]) ** 2
+
+    metrics = {}
+    for flag, label in [(0, "non_jump"), (1, "jump")]:
+        g = df[df["jump_flag"] == flag]
+        if len(g) == 0:
+            continue
+        metrics[label] = {
+            "MAE": g["abs_err"].mean(),
+            "RMSE": np.sqrt(g["sq_err"].mean()),
+            "N": int(len(g))
+        }
+    if metrics:
+        pd.DataFrame(metrics).T.to_csv(OUT_DIR / "jump_error_metrics.csv")
+        # simple bar chart of MAE
+        labels = list(metrics.keys())
+        maes = [metrics[k]["MAE"] for k in labels]
+        plt.figure(figsize=(5, 4))
+        plt.bar(labels, maes)
+        plt.title("MAE on jump vs non-jump (test)")
+        plt.ylabel("MAE")
+        plt.tight_layout()
+        plt.savefig(OUT_DIR / "jump_error_mae.png")
+        plt.close()
+    return metrics
+
+
 def try_lstm(X_train, y_train, X_val, y_val, X_test, y_test, feature_cols):
     try:
         import torch
@@ -308,6 +359,7 @@ def main():
             if not tickers or wild[0] != tickers[0]:
                 tickers.append(wild[0])
         plot_true_vs_pred(test_f, y_test, y_pred_best, tickers)
+        eval_jump_errors(test_f, y_test, y_pred_best)
 
     print("Done. Outputs in:", OUT_DIR, "Models in:", MODELS_DIR)
 
