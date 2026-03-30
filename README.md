@@ -126,18 +126,7 @@ Zakljucak:
 - Manji broj opservacija pripada epizodama visoke volatilnosti, sto je ocekivano za finansijske vremenske serije.
 - Ovo znaci da model uglavnom uci na "normalnim" periodima, dok su krizni ili turbulentni periodi redji i tezi za predikciju.
 
-### 3. Boxplot ciljne promenljive i autlajeri
-
-Target boxplot:
-![Target boxplot](outputs/target_boxplot.png)
-
-Zakljucak:
-
-- Boxplot dodatno potvrdjuje da raspodela targeta nije simetricna i da ima izrazen desni rep.
-- Vidljivi su autlajeri, odnosno retki periodi izrazito visoke volatilnosti.
-- Ovaj prikaz je koristan jer jasnije odvaja tipicne vrednosti od ekstremnih epizoda nego sam histogram.
-
-### 4. Prosecna volatilnost po ticker-u
+### 3. Prosecna volatilnost po ticker-u
 
 Top 20 tickera po srednjoj volatilnosti:
 ![Top 20 by vol](outputs/top20_by_vol.png)
@@ -148,7 +137,7 @@ Zakljucak:
 - Odredjeni ticker-i sistematski imaju visu prosecnu buducu volatilnost od drugih.
 - To opravdava grupisanje i podelu podataka po ticker-u, a ne posmatranje svih akcija kao potpuno homogenog skupa.
 
-### 5. Odnos kratkorocne i dugorocne volatilnosti
+### 4. Odnos kratkorocne i dugorocne volatilnosti
 
 vol_5 vs vol_60:
 ![vol_5 vs vol_60](outputs/vol_5_vs_vol_60.png)
@@ -160,7 +149,7 @@ Zakljucak:
 - Zasenceni pojas pokazuje da postoji varijabilnost unutar svakog intervala, ali da opsti trend ostaje pozitivan.
 - Ovakav prikaz je pregledniji za prezentaciju, jer jasnije pokazuje prosecnu vezu izmedju dva kontinualna atributa.
 
-### 6. Korelacije sa target promenljivom
+### 5. Korelacije sa target promenljivom
 
 Na osnovu fajla `outputs/feature_target_correlation.csv`, najjace pozitivne korelacije sa `target_vol_20` imaju:
 
@@ -180,7 +169,7 @@ Interpretacija:
 
 Posebno je korisno naglasiti da korelacija govori o smeru i jacini linearne veze, ali ne govori automatski koliko je atribut vazan u nelinearnom modelu.
 
-### 7. Feature importance iz Random Forest modela
+### 6. Feature importance iz Random Forest modela
 
 Na osnovu fajla `outputs/feature_importances_rf.csv`, najvazniji atributi su:
 
@@ -196,33 +185,6 @@ Interpretacija:
 - To znaci da dugorocniji volatilni rezim akcije daje najvise informacije za procenu buduce 20-dnevne volatilnosti.
 - `range_rel` i `log_volume` dopunjuju sliku kroz unutardnevnu nestabilnost i jacinu trgovanja.
 - Feature importance i korelacije nisu ista stvar: atribut moze imati umerenu korelaciju, a da ipak bude veoma koristan u grananjima nelinearnog modela.
-
-### 8. Poredjenje greske na jump i non-jump danima
-
-Jump vs non-jump MAE:
-![Jump error MAE](outputs/jump_error_mae.png)
-
-Prema `outputs/jump_error_metrics.csv`:
-
-- `non_jump` MAE = `0.006159`
-- `jump` MAE = `0.006894`
-
-Interpretacija:
-
-- Model pravi vecu gresku u periodima kada postoji nagli skok.
-- To je ocekivano, jer su jump dogadjaji redji, manje stabilni i tezi za predikciju.
-- Ovaj rezultat pokazuje da model radi bolje u regularnim uslovima nego u ekstremnim trzistnim epizodama.
-
-### 9. Vizuelno poredjenje stvarnih i predvidjenih vrednosti
-
-True vs Pred (primer):
-![True vs Pred](outputs/true_vs_pred_FB.png)
-
-Zakljucak:
-
-- Model relativno dobro prati opsti nivo volatilnosti.
-- U mirnijim periodima greske su manje i predikcija je stabilnija.
-- U periodima naglih promena predikcija zaostaje ili potcenjuje intenzitet skoka, sto je tipicno za ovakav problem.
 
 ## Kratak EDA sazetak za prezentaciju
 

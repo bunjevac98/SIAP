@@ -373,6 +373,84 @@ def eval_jump_errors(test_df, y_true, y_pred):
     return metrics
 
 
+def eval_models_by_ticker(test_df, y_true, model_predictions, top_n=10):
+    if test_df.empty or not model_predictions:
+        return pd.DataFrame()
+
+    rows = []
+    for model_name, y_pred in model_predictions.items():
+        df = test_df[["Name"]].copy()
+        df["y_true"] = y_true
+        df["y_pred"] = y_pred
+        df["abs_err"] = np.abs(df["y_pred"] - df["y_true"])
+        df["sq_err"] = (df["y_pred"] - df["y_true"]) ** 2
+
+        grouped = (
+            df.groupby("Name")
+            .agg(
+                MAE=("abs_err", "mean"),
+                RMSE=("sq_err", lambda s: np.sqrt(s.mean())),
+                N=("abs_err", "size"),
+                mean_target_vol_20=("y_true", "mean"),
+            )
+            .reset_index()
+        )
+        grouped["Model"] = model_name
+        rows.append(grouped)
+
+    metrics_df = pd.concat(rows, ignore_index=True)
+    metrics_df.to_csv(OUT_DIR / "model_ticker_metrics.csv", index=False)
+
+    selected_tickers = (
+        metrics_df.groupby("Name")["mean_target_vol_20"]
+        .mean()
+        .sort_values(ascending=False)
+        .head(top_n)
+        .index
+        .tolist()
+    )
+
+    heatmap_df = metrics_df[metrics_df["Name"].isin(selected_tickers)].pivot(
+        index="Model", columns="Name", values="MAE"
+    )
+
+    model_order = [name for name in model_predictions.keys() if name in heatmap_df.index]
+    heatmap_df = heatmap_df.reindex(index=model_order, columns=selected_tickers)
+
+    if not heatmap_df.empty:
+        fig_width = max(9, 1.1 * len(selected_tickers) + 3)
+        fig_height = max(4.5, 0.9 * len(heatmap_df.index) + 2)
+        fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=150)
+        im = ax.imshow(heatmap_df.values, aspect="auto", cmap="YlOrRd")
+        ax.set_xticks(np.arange(len(heatmap_df.columns)))
+        ax.set_xticklabels(heatmap_df.columns, rotation=35, ha="right")
+        ax.set_yticks(np.arange(len(heatmap_df.index)))
+        ax.set_yticklabels(heatmap_df.index)
+        _style_axes(ax, "MAE po modelu i ticker-u (najvolatilniji ticker-i)", "Ticker", "Model", grid_axis="both")
+
+        for i in range(len(heatmap_df.index)):
+            for j in range(len(heatmap_df.columns)):
+                value = heatmap_df.iloc[i, j]
+                if pd.notna(value):
+                    ax.text(
+                        j,
+                        i,
+                        f"{value:.4f}",
+                        ha="center",
+                        va="center",
+                        fontsize=8.5,
+                        color="black",
+                    )
+
+        cbar = fig.colorbar(im, ax=ax)
+        cbar.set_label("MAE")
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / "model_ticker_mae_heatmap.png")
+        plt.close(fig)
+
+    return metrics_df
+
+
 def try_lstm(X_train, y_train, X_val, y_val, X_test, y_test, feature_cols):
     try:
         import torch
@@ -472,6 +550,9 @@ def main():
 
     # True vs Pred plots on test for calm vs wild tickers
     best_name, best_model = select_best_model(ml_metrics, ml_models)
+    if ml_models and not test_f.empty:
+        model_predictions = {name: model.predict(X_test) for name, model in ml_models.items()}
+        eval_models_by_ticker(test_f, y_test, model_predictions)
     if best_model is not None and not test_f.empty:
         y_pred_best = best_model.predict(X_test)
         mean_vol = test_f.groupby("Name")["target_vol_20"].mean().dropna()
