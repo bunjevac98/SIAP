@@ -15,6 +15,55 @@ MODELS_DIR = Path("models")
 OUT_DIR.mkdir(exist_ok=True)
 MODELS_DIR.mkdir(exist_ok=True)
 
+PLOT_COLORS = {
+    "primary": "#1f77b4",
+    "secondary": "#ff7f0e",
+    "accent": "#e74c3c",
+    "neutral": "#4c566a",
+    "success": "#2ca02c",
+}
+
+plt.rcParams.update({
+    "figure.facecolor": "white",
+    "axes.facecolor": "white",
+    "axes.edgecolor": "#d0d7de",
+    "axes.grid": True,
+    "grid.color": "#d0d7de",
+    "grid.linestyle": "--",
+    "grid.alpha": 0.45,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.titleweight": "semibold",
+    "axes.titlesize": 15,
+    "axes.labelsize": 11,
+    "xtick.labelsize": 10,
+    "ytick.labelsize": 10,
+})
+
+
+def _style_axes(ax, title, xlabel=None, ylabel=None, grid_axis="y"):
+    ax.set_title(title, pad=12)
+    if xlabel:
+        ax.set_xlabel(xlabel)
+    if ylabel:
+        ax.set_ylabel(ylabel)
+    ax.grid(axis=grid_axis)
+    ax.set_axisbelow(True)
+    return ax
+
+
+def _annotate_bars(ax, orientation="v", fmt="{:.4f}"):
+    if orientation == "h":
+        for patch in ax.patches:
+            width = patch.get_width()
+            y = patch.get_y() + patch.get_height() / 2
+            ax.text(width, y, f" {fmt.format(width)}", va="center", ha="left", fontsize=9, color=PLOT_COLORS["neutral"])
+    else:
+        for patch in ax.patches:
+            height = patch.get_height()
+            x = patch.get_x() + patch.get_width() / 2
+            ax.text(x, height, fmt.format(height), va="bottom", ha="center", fontsize=9, color=PLOT_COLORS["neutral"])
+
 
 def load_data(path="processed_features.csv"):
     p = Path(path)
@@ -33,32 +82,109 @@ def split_data(df):
 
 
 def eda(df):
+    # Basic data quality summary
+    quality = pd.DataFrame({
+        "metric": ["rows", "columns", "duplicate_rows", "missing_target_vol_20"],
+        "value": [len(df), df.shape[1], int(df.duplicated().sum()), int(df["target_vol_20"].isna().sum())]
+    })
+    quality.to_csv(OUT_DIR / "eda_quality_summary.csv", index=False)
+
+    missing_pct = (df.isna().mean() * 100).sort_values(ascending=False)
+    missing_pct = missing_pct[missing_pct > 0]
+    if not missing_pct.empty:
+        missing_top = missing_pct.head(12).sort_values()
+        fig, ax = plt.subplots(figsize=(11, 6), dpi=150)
+        ax.barh(missing_top.index, missing_top.values, color=PLOT_COLORS["neutral"], alpha=0.85)
+        _style_axes(ax, "Atributi sa najvise nedostajucih vrednosti", "Nedostajuce vrednosti (%)", "Atribut")
+        _annotate_bars(ax, orientation="h", fmt="{:.1f}")
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / "missing_values.png")
+        plt.close(fig)
+
     # Target distribution
-    df["target_vol_20"].hist(bins=100)
-    plt.title("Target volatility distribution (20d realized)")
-    plt.savefig(OUT_DIR / "target_dist.png")
-    plt.close()
+    target = df["target_vol_20"].dropna()
+    fig, ax = plt.subplots(figsize=(11, 6), dpi=150)
+    ax.hist(target, bins=80, range=(0, 0.2), color=PLOT_COLORS["accent"], edgecolor="white", linewidth=0.5)
+    ax.set_xlim(0, 0.2)
+    _style_axes(ax, "Raspodela ciljne volatilnosti (20 dana)", "target_vol_20", "Ucestalost")
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "target_dist.png")
+    plt.close(fig)
+
+    # Boxplot for target to inspect skewness and outliers
+    fig, ax = plt.subplots(figsize=(11, 3.5), dpi=150)
+    ax.boxplot(
+        target,
+        vert=False,
+        patch_artist=True,
+        boxprops={"facecolor": PLOT_COLORS["accent"], "alpha": 0.55},
+        medianprops={"color": PLOT_COLORS["neutral"], "linewidth": 2},
+        whiskerprops={"color": PLOT_COLORS["neutral"]},
+        capprops={"color": PLOT_COLORS["neutral"]},
+        flierprops={"marker": "o", "markersize": 2.5, "markerfacecolor": PLOT_COLORS["secondary"], "markeredgecolor": "none", "alpha": 0.35},
+    )
+    ax.set_xlim(0, 0.2)
+    _style_axes(ax, "Kutijasti dijagram ciljne volatilnosti", "target_vol_20", None, grid_axis="x")
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "target_boxplot.png")
+    plt.close(fig)
 
     # Per-ticker vol mean
-    pv = df.groupby("Name")["target_vol_20"].mean().sort_values(ascending=False).head(20)
-    pv.plot(kind="bar", figsize=(10,4))
-    plt.title("Top 20 tickers by mean target volatility")
-    plt.tight_layout()
-    plt.savefig(OUT_DIR / "top20_by_vol.png")
-    plt.close()
+    pv = df.groupby("Name")["target_vol_20"].mean().sort_values(ascending=False).head(20).sort_values()
+    fig, ax = plt.subplots(figsize=(11, 7), dpi=150)
+    ax.barh(pv.index, pv.values, color=PLOT_COLORS["primary"], alpha=0.9)
+    _style_axes(ax, "Top 20 tikera po prosecnoj ciljnoj volatilnosti", "Prosecna target_vol_20", "Tiker")
+    _annotate_bars(ax, orientation="h", fmt="{:.3f}")
+    fig.tight_layout()
+    fig.savefig(OUT_DIR / "top20_by_vol.png")
+    plt.close(fig)
 
     # vol_5 vs vol_60 distribution
     if "vol_5" in df.columns and "vol_60" in df.columns:
         dv = df[["vol_5", "vol_60"]].dropna()
         if not dv.empty:
-            plt.figure(figsize=(8, 4))
-            plt.hist(dv["vol_5"], bins=100, alpha=0.6, label="vol_5")
-            plt.hist(dv["vol_60"], bins=100, alpha=0.6, label="vol_60")
-            plt.title("vol_5 vs vol_60 distribution")
-            plt.legend()
-            plt.tight_layout()
-            plt.savefig(OUT_DIR / "vol_5_vs_vol_60.png")
-            plt.close()
+            x_upper = min(0.2, float(dv.quantile(0.995).max()) * 1.05)
+            dv = dv[(dv["vol_5"] <= x_upper) & (dv["vol_60"] <= x_upper)].copy()
+            bins = np.linspace(0, x_upper, 16)
+            dv["vol_5_bin"] = pd.cut(dv["vol_5"], bins=bins, include_lowest=True)
+            grouped = (
+                dv.groupby("vol_5_bin", observed=False)
+                .agg(
+                    vol_60_mean=("vol_60", "mean"),
+                    vol_60_q25=("vol_60", lambda s: s.quantile(0.25)),
+                    vol_60_q75=("vol_60", lambda s: s.quantile(0.75)),
+                    count=("vol_60", "size"),
+                )
+                .reset_index()
+            )
+            grouped = grouped[grouped["count"] > 0].copy()
+            grouped["vol_5_mid"] = grouped["vol_5_bin"].apply(lambda interval: interval.mid).astype(float)
+
+            fig, ax = plt.subplots(figsize=(11, 6), dpi=150)
+            ax.fill_between(
+                grouped["vol_5_mid"],
+                grouped["vol_60_q25"],
+                grouped["vol_60_q75"],
+                color=PLOT_COLORS["primary"],
+                alpha=0.18,
+                label="Srednjih 50% vrednosti",
+            )
+            ax.plot(
+                grouped["vol_5_mid"],
+                grouped["vol_60_mean"],
+                color=PLOT_COLORS["accent"],
+                linewidth=2.2,
+                marker="o",
+                markersize=4.5,
+                label="Prosecna vol_60",
+            )
+            ax.set_xlim(0, x_upper)
+            ax.set_ylim(0, x_upper)
+            _style_axes(ax, "Prosecna vol_60 kroz intervale vol_5", "Srediste intervala vol_5", "vol_60", grid_axis="both")
+            ax.legend(frameon=False)
+            fig.tight_layout()
+            fig.savefig(OUT_DIR / "vol_5_vs_vol_60.png")
+            plt.close(fig)
 
     # Correlations
     corr = df.select_dtypes(include=[np.number]).corr()["target_vol_20"].sort_values(ascending=False)
@@ -198,16 +324,14 @@ def plot_true_vs_pred(test_df, y_true, y_pred, tickers):
         true_vals = y_true[mask.values]
         pred_vals = y_pred[mask.values]
 
-        plt.figure(figsize=(10, 4))
-        plt.plot(dates, true_vals, label="True", linewidth=1.5)
-        plt.plot(dates, pred_vals, label="Pred", linewidth=1.5)
-        plt.title(f"True vs Pred - {t} (test)")
-        plt.xlabel("Date")
-        plt.ylabel("target_vol_20")
-        plt.legend()
-        plt.tight_layout()
-        plt.savefig(OUT_DIR / f"true_vs_pred_{t}.png")
-        plt.close()
+        fig, ax = plt.subplots(figsize=(12, 5), dpi=150)
+        ax.plot(dates, true_vals, label="True", linewidth=1.8, color=PLOT_COLORS["primary"])
+        ax.plot(dates, pred_vals, label="Pred", linewidth=1.8, color=PLOT_COLORS["secondary"])
+        _style_axes(ax, f"True vs Pred - {t} (test)", "Date", "target_vol_20", grid_axis="both")
+        ax.legend(frameon=False)
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / f"true_vs_pred_{t}.png")
+        plt.close(fig)
 
 
 def eval_jump_errors(test_df, y_true, y_pred):
@@ -238,13 +362,14 @@ def eval_jump_errors(test_df, y_true, y_pred):
         # simple bar chart of MAE
         labels = list(metrics.keys())
         maes = [metrics[k]["MAE"] for k in labels]
-        plt.figure(figsize=(5, 4))
-        plt.bar(labels, maes)
-        plt.title("MAE on jump vs non-jump (test)")
-        plt.ylabel("MAE")
-        plt.tight_layout()
-        plt.savefig(OUT_DIR / "jump_error_mae.png")
-        plt.close()
+        fig, ax = plt.subplots(figsize=(8, 5), dpi=150)
+        colors = [PLOT_COLORS["success"], PLOT_COLORS["accent"]]
+        ax.bar(labels, maes, color=colors[:len(labels)], width=0.55)
+        _style_axes(ax, "MAE on Jump vs Non-jump (test)", "Regime", "MAE")
+        _annotate_bars(ax, fmt="{:.4f}")
+        fig.tight_layout()
+        fig.savefig(OUT_DIR / "jump_error_mae.png")
+        plt.close(fig)
     return metrics
 
 
